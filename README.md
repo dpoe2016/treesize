@@ -1,11 +1,11 @@
 # treesize
 
-Baumstruktur mit Dateigrößen – als interaktive ncurses-Oberfläche oder als
-Textausgabe für Skripte und Pipes.
+Baumstruktur mit Dateigrößen – als interaktive Terminal-Oberfläche oder als
+Textausgabe für Skripte und Pipes. Geschrieben in Rust.
 
 ## Funktionen
 
-- **Interaktive TUI** (Python/curses): immer eine Ebene pro Ansicht.
+- **Interaktive TUI** (ratatui/crossterm): immer eine Ebene pro Ansicht.
   Mit `Enter` in ein Verzeichnis eintauchen, mit `←`/`Backspace` wieder hoch.
 - **Größen im Hintergrund**: Verzeichnisgrößen werden in einem Worker-Thread
   berechnet, die Oberfläche bleibt flüssig. Unvollständige Summen sind mit
@@ -17,10 +17,12 @@ Textausgabe für Skripte und Pipes.
 ## Installation
 
 ```sh
-make install          # installiert nach ~/.local/bin
+cargo build --release     # erzeugt target/release/treesize
+make install              # installiert nach ~/.local/bin
 ```
 
-Voraussetzungen: `bash`, `python3` (mit `curses`), GNU coreutils (`du`, `stat`).
+Voraussetzungen: Rust (Edition 2021, ab 1.85). Keine weiteren Laufzeit-
+Abhängigkeiten.
 
 Deinstallation:
 
@@ -69,23 +71,29 @@ Umleitung wird die Textausgabe verwendet (wie `git`/`ls`).
 | `--no-tui` | Textausgabe erzwingen |
 | `-n`, `--no-indent` | keine Einrückung |
 | `-a`, `--all` | leere Verzeichnisse markieren |
-| `--summary` | nur Gesamtgröße je Pfad |
+| `--summary` | nur Gesamtgröße je Pfad (wie `du -sh`) |
 | `-H`, `--help` | Hilfe |
 | `-v`, `--version` | Versionsinfo |
 
 ## Entwicklung
 
 ```sh
-make check     # Syntaxprüfung (bash -n, py_compile)
+make check     # cargo build + cargo test
+cargo test     # nur Tests
+cargo run -- --no-tui -d 2 .
 ```
 
 ## Aufbau
 
 | Datei | Beschreibung |
 |---|---|
-| `treesize` | Einstiegspunkt (Bash): Textausgabe + TUI-Dispatch |
-| `treesize_tui.py` | Interaktive ncurses-Oberfläche (Python) |
-| `Makefile` | `install`, `uninstall`, `check` |
+| `src/main.rs` | Einstiegspunkt: Optionen, TUI/Text-Dispatch |
+| `src/cli.rs` | Optionsparsing und Hilfe |
+| `src/size.rs` | Größenberechnung und -formatierung |
+| `src/text.rs` | Textausgabe (Baum) |
+| `src/tui.rs` | Interaktive Terminal-Oberfläche |
+| `Cargo.toml` | Abhängigkeiten (ratatui) |
+| `Makefile` | `build`, `install`, `uninstall`, `check`, `test` |
 
 ## Lizenz
 

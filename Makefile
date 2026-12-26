@@ -1,24 +1,31 @@
 PREFIX ?= $(HOME)/.local
 BINDIR := $(PREFIX)/bin
+CARGO  ?= cargo
+TARGET := target/release/treesize
 
-.PHONY: all install uninstall check clean
+.PHONY: all build install uninstall check test clean
 
-all: check
+all: build
 
-install:
+build:
+	$(CARGO) build --release
+
+install: build
 	install -d "$(BINDIR)"
-	install -m 755 treesize "$(BINDIR)/treesize"
-	install -m 755 treesize_tui.py "$(BINDIR)/treesize_tui.py"
+	install -m 755 "$(TARGET)" "$(BINDIR)/treesize"
 	@echo "installiert nach $(BINDIR)"
 
 uninstall:
-	rm -f "$(BINDIR)/treesize" "$(BINDIR)/treesize_tui.py"
+	rm -f "$(BINDIR)/treesize"
 	@echo "entfernt aus $(BINDIR)"
 
 check:
-	bash -n treesize
-	python3 -m py_compile treesize_tui.py
+	$(CARGO) build
+	$(CARGO) test
 	@echo "OK"
 
+test:
+	$(CARGO) test
+
 clean:
-	rm -rf __pycache__
+	$(CARGO) clean

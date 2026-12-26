@@ -1,0 +1,19 @@
+[package]
+name = "treesize"
+version = "1.0.0"
+edition = "2021"
+description = "Baumstruktur mit Dateigrößen – interaktive TUI und Textausgabe"
+license = "MIT"
+readme = "README.md"
+
+[[bin]]
+name = "treesize"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = "0.29"
+glob = "0.3"
+
+[profile.release]
+lto = true
+strip = true
