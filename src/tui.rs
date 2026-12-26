@@ -288,16 +288,22 @@ impl App {
             },
         }
 
-        self.sort_entries();
-        let dirs: Vec<PathBuf> = self
-            .entries
-            .iter()
-            .filter(|n| n.is_dir)
-            .map(|n| n.path.clone())
-            .collect();
-        for d in dirs {
-            self.enqueue(d);
+        // Bereits bekannte Ordnergrößen aus dem Cache übernehmen; nur
+        // wirklich fehlende im Hintergrund anfordern. Das ist wichtig,
+        // wenn man mit Backspace/← eine Ebene hochgeht: die Geschwister-
+        // größen liegen dann schon im Cache und dürfen nicht erneut
+        // berechnet werden – vorher standen sie fälschlich als „…“ da.
+        for n in self.entries.iter_mut() {
+            if n.is_dir {
+                if let Some(&s) = self.cache.get(&n.path) {
+                    n.size = Some(s);
+                } else if !self.inflight.contains(&n.path) {
+                    self.inflight.insert(n.path.clone());
+                    let _ = self.req_tx.send(Some(n.path.clone()));
+                }
+            }
         }
+        self.sort_entries();
         self.dirty = true;
     }
 
@@ -344,13 +350,6 @@ impl App {
                 let kb = (!b.is_dir, b.name.to_lowercase());
                 ka.cmp(&kb)
             }),
-        }
-    }
-
-    fn enqueue(&mut self, path: PathBuf) {
-        if !self.cache.contains_key(&path) && !self.inflight.contains(&path) {
-            self.inflight.insert(path.clone());
-            let _ = self.req_tx.send(Some(path));
         }
     }
 
