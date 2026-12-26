@@ -10,7 +10,23 @@ mod tui;
 
 use std::io::IsTerminal;
 
+/// Standard-Unix-Verhalten für SIGPIPE wiederherstellen.
+///
+/// Rust ignoriert SIGPIPE standardmäßig; dadurch bricht das Programm mit
+/// einem Panic ab, wenn die Pipe geschlossen wird (z. B. `treesize | head`).
+/// Mit dem Standard-Handler endet der Prozess stattdessen still.
+#[cfg(unix)]
+fn reset_sigpipe() {
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
+#[cfg(not(unix))]
+fn reset_sigpipe() {}
+
 fn main() {
+    reset_sigpipe();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     let opts = match cli::parse(&args) {
