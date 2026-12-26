@@ -453,6 +453,7 @@ version = "1.0.0"
 dependencies = [
  "glob",
  "ratatui",
+ "unicode-width 0.2.0",
 ]
 
 [[package]]
