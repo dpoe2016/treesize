@@ -21,6 +21,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use ratatui::{DefaultTerminal, Frame};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::cli::Options;
 use crate::size::{bytes_plain, human_plain};
@@ -410,11 +411,8 @@ impl App {
 
     // ── Ansicht ─────────────────────────────────────────────────────────────
     fn view_h(&self) -> usize {
-        terminal::size()
-            .map(|(_, h)| h)
-            .unwrap_or(24)
-            .saturating_sub(2)
-            .max(1) as usize
+        let h = terminal::size().map(|(_, h)| h).unwrap_or(24);
+        layout(h).1
     }
 
     fn total(&self) -> (u64, bool) {
@@ -459,15 +457,17 @@ impl App {
 
     fn draw(&mut self, frame: &mut Frame) {
         let area = frame.area();
-        if area.height < 3 || area.width < 10 {
+        if area.height < 3 || area.width < 12 {
             return;
         }
         let w = area.width;
         let h = area.height;
+        let (top, view_h) = layout(h);
         let st = self.styles();
         let reverse = Style::default().add_modifier(Modifier::REVERSED);
+        let dim = Style::default().add_modifier(Modifier::DIM);
 
-        // Kopfzeile
+        // Kopfzeile: links der Pfad, rechts Gesamtgröße und Modus
         let where_ = match self.cwd() {
             Some(p) => p.display().to_string(),
             None => "Auswahl".to_string(),
@@ -489,33 +489,47 @@ impl App {
 
         let buf = frame.buffer_mut();
         buf.set_style(Rect::new(0, 0, w, 1), reverse);
+        let right = format!("{total_str}  {mode} ");
+        let rw = display_width(&right) as u16;
+        let left_max = w.saturating_sub(rw).saturating_sub(1) as usize;
         buf.set_stringn(
             0,
             0,
-            format!(" {where_}  {mode}"),
-            w as usize,
+            fit_width(&format!(" {where_}"), left_max),
+            left_max,
             reverse,
         );
-        let x = w.saturating_sub(total_str.chars().count() as u16 + 2);
-        buf.set_stringn(x, 0, format!("{total_str} "), (w - x) as usize, reverse);
+        let rx = w.saturating_sub(rw);
+        buf.set_stringn(rx, 0, right, (w - rx) as usize, reverse);
 
-        // Sichtbare Zeilen
-        let view_h = (h as usize).saturating_sub(2).max(1);
+        // Trennlinie mit Spaltentiteln (nur bei genügend Höhe)
+        if h >= 4 {
+            let line: String = "─".repeat(w as usize);
+            buf.set_stringn(0, 1, line, w as usize, dim);
+            if w >= 24 {
+                buf.set_stringn(2, 1, "Name".to_string(), (w - 2) as usize, dim);
+                let cap = "Größe";
+                let cx = w.saturating_sub(display_width(cap) as u16 + 1);
+                buf.set_stringn(cx, 1, cap.to_string(), (w - cx) as usize, dim);
+            }
+        }
+
+        // Sichtbare Zeilen, Auswahl im Blick halten
         if self.sel < self.offset {
             self.offset = self.sel;
         } else if self.sel >= self.offset + view_h {
             self.offset = self.sel - view_h + 1;
         }
-        let max_offset = (self.entries.len()).saturating_sub(view_h);
+        let max_offset = self.entries.len().saturating_sub(view_h);
         self.offset = self.offset.min(max_offset);
 
         if self.entries.is_empty() {
             buf.set_stringn(
                 2,
-                1,
+                top,
                 "(leer)".to_string(),
                 (w.saturating_sub(2)) as usize,
-                Style::default().add_modifier(Modifier::DIM),
+                dim,
             );
         }
 
@@ -524,32 +538,45 @@ impl App {
             if ri >= self.entries.len() {
                 break;
             }
-            let y = (1 + i) as u16;
-            self.draw_row(buf, y, ri == self.sel, w, &st, &reverse);
+            self.draw_row(buf, top + i as u16, ri, w, &st, &reverse);
         }
 
-        // Fußzeile
-        let footer = if !self.message.is_empty() {
-            format!(" {}", self.message)
+        // Fußzeile: links die Auswahl, rechts die Position
+        let (footer_left, footer_right) = if !self.message.is_empty() {
+            (format!(" {}", self.message), String::new())
         } else if let Some(n) = self.entries.get(self.sel) {
-            format!(" {}  ({})", n.path.display(), self.size_str(n))
+            (
+                format!(" {}  ({})", n.path.display(), self.size_str(n)),
+                format!("{}/{} ", self.sel + 1, self.entries.len()),
+            )
         } else {
-            String::new()
+            (String::new(), String::new())
         };
         buf.set_style(Rect::new(0, h - 1, w, 1), reverse);
-        buf.set_stringn(0, h - 1, footer, w as usize, reverse);
+        let fw = display_width(&footer_right) as u16;
+        let fx = w.saturating_sub(fw);
+        buf.set_stringn(fx, h - 1, footer_right, (w - fx) as usize, reverse);
+        let fl_max = w.saturating_sub(fw).saturating_sub(1) as usize;
+        buf.set_stringn(
+            0,
+            h - 1,
+            fit_width(&footer_left, fl_max),
+            fl_max,
+            reverse,
+        );
     }
 
     fn draw_row(
         &self,
         buf: &mut ratatui::buffer::Buffer,
         y: u16,
-        selected: bool,
+        idx: usize,
         w: u16,
         st: &Styles,
         reverse: &Style,
     ) {
-        let n = &self.entries[(y - 1) as usize + self.offset];
+        let n = &self.entries[idx];
+        let selected = idx == self.sel;
         let base = if selected { *reverse } else { Style::default() };
         buf.set_style(Rect::new(0, y, w, 1), base);
 
@@ -568,10 +595,15 @@ impl App {
         if selected {
             attr = attr.add_modifier(Modifier::REVERSED);
         }
-        buf.set_stringn(0, y, left, w as usize, attr);
 
+        // Größe rechtsbündig; den Namen davor passend kürzen, damit beide
+        // Spalten sauber getrennt bleiben.
         let size = self.size_str(n);
-        let sx = w.saturating_sub(size.chars().count() as u16 + 1);
+        let size_w = display_width(&size) as u16;
+        let sx = w.saturating_sub(size_w + 1);
+        let max_left = sx.saturating_sub(1) as usize;
+        buf.set_stringn(0, y, fit_width(&left, max_left), max_left, attr);
+
         let size_style = if selected {
             st.size.add_modifier(Modifier::REVERSED)
         } else {
@@ -706,6 +738,44 @@ struct Styles {
     file: Style,
 }
 
+/// Kopf-/Listen-Aufteilung: (oberste Listenzeile, sichtbare Zeilen).
+///
+/// Ab Höhe 4 kommt unter der Kopfzeile eine Trennlinie dazu.
+fn layout(h: u16) -> (u16, usize) {
+    if h >= 4 {
+        (2, (h as usize).saturating_sub(3).max(1))
+    } else {
+        (1, (h as usize).saturating_sub(2).max(1))
+    }
+}
+
+/// Anzeigebreite (berücksichtigt breite Zeichen).
+fn display_width(s: &str) -> usize {
+    UnicodeWidthStr::width(s)
+}
+
+/// Kürzt `s` auf höchstens `max` Anzeigespalten; bei Bedarf mit `…`.
+fn fit_width(s: &str, max: usize) -> String {
+    if max == 0 {
+        return String::new();
+    }
+    if display_width(s) <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut w = 0usize;
+    for ch in s.chars() {
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if w + cw > max.saturating_sub(1) {
+            break;
+        }
+        out.push(ch);
+        w += cw;
+    }
+    out.push('…');
+    out
+}
+
 /// Zentriertes Popup-Rechteck.
 fn centered(area: Rect, bw: u16, bh: u16) -> Rect {
     let x = area.x + area.width.saturating_sub(bw) / 2;
@@ -780,4 +850,31 @@ pub fn run(opts: &Options) -> io::Result<()> {
     let res = app.event_loop(&mut term);
     ratatui::restore();
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_switches_at_four_rows() {
+        assert_eq!(layout(14), (2, 11));
+        assert_eq!(layout(4), (2, 1));
+        assert_eq!(layout(3), (1, 1));
+        assert_eq!(layout(1), (1, 1));
+    }
+
+    #[test]
+    fn fit_width_truncates_with_ellipsis() {
+        assert_eq!(fit_width("abc", 10), "abc");
+        assert_eq!(fit_width("abcdef", 4), "abc…");
+        assert_eq!(fit_width("abcdef", 1), "…");
+        assert_eq!(fit_width("anything", 0), "");
+    }
+
+    #[test]
+    fn display_width_handles_text() {
+        assert_eq!(display_width("Größe"), 5);
+        assert_eq!(display_width("abc"), 3);
+    }
 }
